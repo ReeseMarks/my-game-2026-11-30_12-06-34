@@ -1,0 +1,439 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Procedurally generates a 3D maze using iterative depth-first search (recursive backtracking with an explicit stack).
+/// Implements a singleton pattern so other systems can query spawn positions, open cells, and generation seed.
+/// </summary>
+public class MazeGenerator : MonoBehaviour
+{
+    /// <summary>
+    /// Singleton instance of the <see cref="MazeGenerator"/>.
+    /// </summary>
+    public static MazeGenerator Instance { get; private set; }
+
+    private const int NORTH = 0;
+    private const int SOUTH = 1;
+    private const int EAST = 2;
+    private const int WEST = 3;
+
+    [Header("Maze Dimensions")]
+    [Tooltip("Number of cells along the X axis.")]
+    [SerializeField] private int mazeWidth = 20;
+
+    [Tooltip("Number of cells along the Z axis.")]
+    [SerializeField] private int mazeHeight = 20;
+
+    [Tooltip("Width and depth of each maze cell in world units.")]
+    [SerializeField] private float cellSize = 4f;
+
+    [Header("Prefabs")]
+    [Tooltip("Unit cube prefab that will be scaled to form maze walls.")]
+    [SerializeField] private GameObject wallPrefab;
+
+    [Tooltip("Unit quad or plane prefab that will be scaled to form cell floors.")]
+    [SerializeField] private GameObject floorPrefab;
+
+    [Tooltip("Optional unit quad or plane prefab that will be scaled to form cell ceilings.")]
+    [SerializeField] private GameObject ceilingPrefab;
+
+    [Tooltip("Whether to instantiate ceiling tiles above each cell.")]
+    [SerializeField] private bool generateCeiling = true;
+
+    [Header("Appearance")]
+    [Tooltip("Height of the maze walls in world units.")]
+    [SerializeField] private float wallHeight = 3.5f;
+
+    [Tooltip("Thickness of the maze walls in world units.")]
+    [SerializeField] private float wallThickness = 0.2f;
+
+    [Header("Generation")]
+    [Tooltip("Seed used for procedural generation. Set to -1 for a random seed.")]
+    [SerializeField] private int seed = -1;
+
+    private int _actualSeed;
+    private MazeCell[,] _grid;
+    private Transform _mazeContainer;
+
+    /// <summary>
+    /// The actual seed used in the most recent maze generation pass.
+    /// </summary>
+    public int ActualSeed => _actualSeed;
+
+    /// <summary>
+    /// Width of the maze in cells.
+    /// </summary>
+    public int MazeWidth => mazeWidth;
+
+    /// <summary>
+    /// Height of the maze in cells.
+    /// </summary>
+    public int MazeHeight => mazeHeight;
+
+    /// <summary>
+    /// Size of a single cell in world units.
+    /// </summary>
+    public float CellSize => cellSize;
+
+    /// <summary>
+    /// Represents a single cell in the maze grid with wall flags and visitation state.
+    /// </summary>
+    private class MazeCell
+    {
+        public bool[] walls = { true, true, true, true };
+        public bool visited;
+    }
+
+    private void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        Instance = this;
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
+    }
+
+    /// <summary>
+    /// Clears any existing maze, initializes the PRNG seed, carves the maze using iterative
+    /// backtracking, and instantiates the 3D geometry.
+    /// </summary>
+    [ContextMenu("Generate Maze")]
+    public void GenerateMaze()
+    {
+        ClearMaze();
+
+        mazeWidth = Mathf.Max(1, mazeWidth);
+        mazeHeight = Mathf.Max(1, mazeHeight);
+
+        _actualSeed = seed == -1 ? Random.Range(0, int.MaxValue) : seed;
+
+        Random.State previousState = Random.state;
+        try
+        {
+            Random.InitState(_actualSeed);
+
+            InitializeGrid();
+            CarveMazeIterative();
+        }
+        finally
+        {
+            Random.state = previousState;
+        }
+
+        BuildMaze();
+    }
+
+    /// <summary>
+    /// Destroys the current maze container and all instantiated maze geometry.
+    /// </summary>
+    public void ClearMaze()
+    {
+        if (_mazeContainer != null)
+        {
+            if (Application.isPlaying)
+            {
+                Destroy(_mazeContainer.gameObject);
+            }
+            else
+            {
+                DestroyImmediate(_mazeContainer.gameObject);
+            }
+
+            _mazeContainer = null;
+        }
+    }
+
+    /// <summary>
+    /// Returns the world-space center position of the starting cell (0, 0) at y = 0.
+    /// </summary>
+    /// <returns>World position of cell (0, 0).</returns>
+    public Vector3 GetSpawnPosition()
+    {
+        return CellToWorld(0, 0);
+    }
+
+    /// <summary>
+    /// Returns a random cell center position in world space, excluding the spawn cell (0, 0)
+    /// when the maze contains more than one cell.
+    /// </summary>
+    /// <returns>World position of a random open cell.</returns>
+    public Vector3 GetRandomOpenPosition()
+    {
+        int totalCells = mazeWidth * mazeHeight;
+        if (totalCells <= 1)
+        {
+            return CellToWorld(0, 0);
+        }
+
+        // Index 0 maps to (0, 0), so picking in [1, totalCells) guarantees a non-spawn cell in O(1).
+        int randomIndex = Random.Range(1, totalCells);
+        int x = randomIndex % mazeWidth;
+        int y = randomIndex / mazeWidth;
+        return CellToWorld(x, y);
+    }
+
+    /// <summary>
+    /// Returns a list of world-space center positions for all cells in the maze.
+    /// </summary>
+    /// <returns>List of all cell center positions.</returns>
+    public List<Vector3> GetAllOpenPositions()
+    {
+        List<Vector3> positions = new List<Vector3>(mazeWidth * mazeHeight);
+
+        for (int x = 0; x < mazeWidth; x++)
+        {
+            for (int y = 0; y < mazeHeight; y++)
+            {
+                positions.Add(CellToWorld(x, y));
+            }
+        }
+
+        return positions;
+    }
+
+    /// <summary>
+    /// Converts grid coordinates (x, y) into a world-space cell center position at y = 0.
+    /// </summary>
+    /// <param name="x">Grid X coordinate.</param>
+    /// <param name="y">Grid Y coordinate.</param>
+    /// <returns>World-space center position of the specified cell.</returns>
+    public Vector3 CellToWorld(int x, int y)
+    {
+        return new Vector3(x * cellSize + cellSize / 2f, 0f, y * cellSize + cellSize / 2f);
+    }
+
+    /// <summary>
+    /// Allocates and initializes the 2D array of <see cref="MazeCell"/> instances.
+    /// </summary>
+    private void InitializeGrid()
+    {
+        _grid = new MazeCell[mazeWidth, mazeHeight];
+        for (int x = 0; x < mazeWidth; x++)
+        {
+            for (int y = 0; y < mazeHeight; y++)
+            {
+                _grid[x, y] = new MazeCell();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Carves pathways through the grid using iterative depth-first search (explicit stack)
+    /// to prevent stack overflow on large mazes.
+    /// </summary>
+    private void CarveMazeIterative()
+    {
+        Stack<Vector2Int> stack = new Stack<Vector2Int>();
+        List<Vector2Int> unvisitedNeighbors = new List<Vector2Int>(4);
+
+        Vector2Int start = Vector2Int.zero;
+        _grid[start.x, start.y].visited = true;
+        stack.Push(start);
+
+        while (stack.Count > 0)
+        {
+            Vector2Int current = stack.Peek();
+            GetUnvisitedNeighbors(current, unvisitedNeighbors);
+
+            if (unvisitedNeighbors.Count > 0)
+            {
+                Vector2Int chosenNeighbor = unvisitedNeighbors[Random.Range(0, unvisitedNeighbors.Count)];
+                RemoveWallsBetween(current, chosenNeighbor);
+                _grid[chosenNeighbor.x, chosenNeighbor.y].visited = true;
+                stack.Push(chosenNeighbor);
+            }
+            else
+            {
+                stack.Pop();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Populates <paramref name="results"/> with all unvisited orthogonally adjacent coordinates.
+    /// </summary>
+    private void GetUnvisitedNeighbors(Vector2Int cell, List<Vector2Int> results)
+    {
+        results.Clear();
+
+        if (cell.y + 1 < mazeHeight && !_grid[cell.x, cell.y + 1].visited)
+        {
+            results.Add(new Vector2Int(cell.x, cell.y + 1));
+        }
+
+        if (cell.y - 1 >= 0 && !_grid[cell.x, cell.y - 1].visited)
+        {
+            results.Add(new Vector2Int(cell.x, cell.y - 1));
+        }
+
+        if (cell.x + 1 < mazeWidth && !_grid[cell.x + 1, cell.y].visited)
+        {
+            results.Add(new Vector2Int(cell.x + 1, cell.y));
+        }
+
+        if (cell.x - 1 >= 0 && !_grid[cell.x - 1, cell.y].visited)
+        {
+            results.Add(new Vector2Int(cell.x - 1, cell.y));
+        }
+    }
+
+    /// <summary>
+    /// Removes the shared wall between two adjacent cells.
+    /// </summary>
+    private void RemoveWallsBetween(Vector2Int current, Vector2Int neighbor)
+    {
+        int dx = neighbor.x - current.x;
+        int dy = neighbor.y - current.y;
+
+        if (dy == 1)
+        {
+            _grid[current.x, current.y].walls[NORTH] = false;
+            _grid[neighbor.x, neighbor.y].walls[SOUTH] = false;
+        }
+        else if (dy == -1)
+        {
+            _grid[current.x, current.y].walls[SOUTH] = false;
+            _grid[neighbor.x, neighbor.y].walls[NORTH] = false;
+        }
+        else if (dx == 1)
+        {
+            _grid[current.x, current.y].walls[EAST] = false;
+            _grid[neighbor.x, neighbor.y].walls[WEST] = false;
+        }
+        else if (dx == -1)
+        {
+            _grid[current.x, current.y].walls[WEST] = false;
+            _grid[neighbor.x, neighbor.y].walls[EAST] = false;
+        }
+    }
+
+    /// <summary>
+    /// Instantiates floor, ceiling, and wall GameObjects for the carved maze grid and assigns
+    /// them to the "Maze" layer (falling back to Default if the layer is not defined).
+    /// </summary>
+    private void BuildMaze()
+    {
+        GameObject containerObject = new GameObject("MazeContainer");
+        containerObject.transform.SetParent(transform, false);
+        _mazeContainer = containerObject.transform;
+
+        int mazeLayer = LayerMask.NameToLayer("Maze");
+        if (mazeLayer == -1)
+        {
+            mazeLayer = 0; // Fallback to Default layer.
+        }
+
+        float halfCell = cellSize * 0.5f;
+        float halfWallHeight = wallHeight * 0.5f;
+
+        for (int x = 0; x < mazeWidth; x++)
+        {
+            for (int y = 0; y < mazeHeight; y++)
+            {
+                MazeCell cell = _grid[x, y];
+                Vector3 cellCenter = CellToWorld(x, y);
+
+                if (floorPrefab != null)
+                {
+                    InstantiateHorizontalSurface(floorPrefab, cellCenter, mazeLayer);
+                }
+
+                if (generateCeiling && ceilingPrefab != null)
+                {
+                    InstantiateHorizontalSurface(ceilingPrefab, cellCenter + Vector3.up * wallHeight, mazeLayer);
+                }
+
+                // North and East walls are always owned by the current cell.
+                if (cell.walls[NORTH])
+                {
+                    InstantiateWall(
+                        cellCenter + new Vector3(0f, halfWallHeight, halfCell),
+                        new Vector3(cellSize, wallHeight, wallThickness),
+                        mazeLayer);
+                }
+
+                if (cell.walls[EAST])
+                {
+                    InstantiateWall(
+                        cellCenter + new Vector3(halfCell, halfWallHeight, 0f),
+                        new Vector3(wallThickness, wallHeight, cellSize),
+                        mazeLayer);
+                }
+
+                // South and West walls are only instantiated on the outer perimeter to avoid duplicate overlapping interior walls.
+                if (y == 0 && cell.walls[SOUTH])
+                {
+                    InstantiateWall(
+                        cellCenter + new Vector3(0f, halfWallHeight, -halfCell),
+                        new Vector3(cellSize, wallHeight, wallThickness),
+                        mazeLayer);
+                }
+
+                if (x == 0 && cell.walls[WEST])
+                {
+                    InstantiateWall(
+                        cellCenter + new Vector3(-halfCell, halfWallHeight, 0f),
+                        new Vector3(wallThickness, wallHeight, cellSize),
+                        mazeLayer);
+                }
+            }
+        }
+
+        SetLayerRecursively(containerObject, mazeLayer);
+    }
+
+    /// <summary>
+    /// Instantiates a floor or ceiling prefab scaled to cellSize x cellSize in world XZ.
+    /// Supports both XZ-aligned prefabs (cubes/planes) and 90-degree rotated quads.
+    /// </summary>
+    private void InstantiateHorizontalSurface(GameObject prefab, Vector3 position, int layer)
+    {
+        GameObject instance = Instantiate(prefab, position, prefab.transform.rotation, _mazeContainer);
+
+        // If the prefab is a rotated quad (local up perpendicular to world up), scale local X and Y.
+        bool isRotatedQuad = Mathf.Abs(Vector3.Dot(prefab.transform.up, Vector3.up)) < 0.1f;
+        instance.transform.localScale = isRotatedQuad
+            ? new Vector3(cellSize, cellSize, prefab.transform.localScale.z)
+            : new Vector3(cellSize, prefab.transform.localScale.y, cellSize);
+
+        SetLayerRecursively(instance, layer);
+    }
+
+    /// <summary>
+    /// Instantiates a wall prefab at the given position and scale under the maze container.
+    /// </summary>
+    private void InstantiateWall(Vector3 position, Vector3 scale, int layer)
+    {
+        if (wallPrefab == null)
+        {
+            return;
+        }
+
+        GameObject wall = Instantiate(wallPrefab, position, Quaternion.identity, _mazeContainer);
+        wall.transform.localScale = scale;
+        SetLayerRecursively(wall, layer);
+    }
+
+    /// <summary>
+    /// Recursively sets the layer on a GameObject and all of its children.
+    /// </summary>
+    private static void SetLayerRecursively(GameObject target, int layer)
+    {
+        target.layer = layer;
+        Transform targetTransform = target.transform;
+        for (int i = 0; i < targetTransform.childCount; i++)
+        {
+            SetLayerRecursively(targetTransform.GetChild(i).gameObject, layer);
+        }
+    }
+}
