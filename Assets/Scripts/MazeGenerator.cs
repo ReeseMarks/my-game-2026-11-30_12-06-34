@@ -19,10 +19,10 @@ public class MazeGenerator : MonoBehaviour
 
     [Header("Maze Dimensions")]
     [Tooltip("Number of cells along the X axis.")]
-    [SerializeField] private int mazeWidth = 20;
+    [SerializeField] private int mazeWidth = 30;
 
     [Tooltip("Number of cells along the Z axis.")]
-    [SerializeField] private int mazeHeight = 20;
+    [SerializeField] private int mazeHeight = 30;
 
     [Tooltip("Width and depth of each maze cell in world units.")]
     [SerializeField] private float cellSize = 4f;
@@ -50,6 +50,15 @@ public class MazeGenerator : MonoBehaviour
     [Header("Generation")]
     [Tooltip("Seed used for procedural generation. Set to -1 for a random seed.")]
     [SerializeField] private int seed = -1;
+
+    [Tooltip("0 = long winding hallways (pure DFS); higher values create more frequent branches and intersections.")]
+    [SerializeField, Range(0f, 1f)] private float branchFactor = 0.25f;
+
+    [Tooltip("Probability of opening a dead-end wall to create loops and alternate routes.")]
+    [SerializeField, Range(0f, 1f)] private float loopChance = 0.35f;
+
+    [Tooltip("Number of small open chambers (2x2 or 3x3) carved inside the maze for variety.")]
+    [SerializeField] private int roomCount = 4;
 
     private int _actualSeed;
     private MazeCell[,] _grid;
@@ -142,6 +151,8 @@ public class MazeGenerator : MonoBehaviour
 
             InitializeGrid();
             CarveMazeIterative();
+            AddLoops();
+            CarveRooms();
         }
         finally
         {
@@ -247,21 +258,26 @@ public class MazeGenerator : MonoBehaviour
     }
 
     /// <summary>
-    /// Carves pathways through the grid using iterative depth-first search (explicit stack)
-    /// to prevent stack overflow on large mazes.
+    /// Carves pathways through the grid using a Growing Tree algorithm that blends
+    /// depth-first corridors with random branching for frequent intersections.
     /// </summary>
     private void CarveMazeIterative()
     {
-        Stack<Vector2Int> stack = new Stack<Vector2Int>();
+        List<Vector2Int> activeCells = new List<Vector2Int>();
         List<Vector2Int> unvisitedNeighbors = new List<Vector2Int>(4);
 
         Vector2Int start = Vector2Int.zero;
         _grid[start.x, start.y].visited = true;
-        stack.Push(start);
+        activeCells.Add(start);
 
-        while (stack.Count > 0)
+        while (activeCells.Count > 0)
         {
-            Vector2Int current = stack.Peek();
+            // Pick either the newest cell (DFS hallway) or a random active cell (branching junction).
+            int index = Random.value < branchFactor
+                ? Random.Range(0, activeCells.Count)
+                : activeCells.Count - 1;
+
+            Vector2Int current = activeCells[index];
             GetUnvisitedNeighbors(current, unvisitedNeighbors);
 
             if (unvisitedNeighbors.Count > 0)
@@ -269,13 +285,98 @@ public class MazeGenerator : MonoBehaviour
                 Vector2Int chosenNeighbor = unvisitedNeighbors[Random.Range(0, unvisitedNeighbors.Count)];
                 RemoveWallsBetween(current, chosenNeighbor);
                 _grid[chosenNeighbor.x, chosenNeighbor.y].visited = true;
-                stack.Push(chosenNeighbor);
+                activeCells.Add(chosenNeighbor);
             }
             else
             {
-                stack.Pop();
+                activeCells.RemoveAt(index);
             }
         }
+    }
+
+    /// <summary>
+    /// Opens a percentage of dead-end walls so the maze contains loops and alternate escape routes.
+    /// </summary>
+    private void AddLoops()
+    {
+        if (loopChance <= 0f)
+        {
+            return;
+        }
+
+        List<Vector2Int> closedNeighbors = new List<Vector2Int>(4);
+
+        for (int x = 0; x < mazeWidth; x++)
+        {
+            for (int y = 0; y < mazeHeight; y++)
+            {
+                if (CountOpenings(x, y) != 1 || Random.value >= loopChance)
+                {
+                    continue;
+                }
+
+                closedNeighbors.Clear();
+                if (y + 1 < mazeHeight && _grid[x, y].walls[NORTH]) closedNeighbors.Add(new Vector2Int(x, y + 1));
+                if (y - 1 >= 0 && _grid[x, y].walls[SOUTH]) closedNeighbors.Add(new Vector2Int(x, y - 1));
+                if (x + 1 < mazeWidth && _grid[x, y].walls[EAST]) closedNeighbors.Add(new Vector2Int(x + 1, y));
+                if (x - 1 >= 0 && _grid[x, y].walls[WEST]) closedNeighbors.Add(new Vector2Int(x - 1, y));
+
+                if (closedNeighbors.Count > 0)
+                {
+                    Vector2Int target = closedNeighbors[Random.Range(0, closedNeighbors.Count)];
+                    RemoveWallsBetween(new Vector2Int(x, y), target);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Carves small open 2x2 or 3x3 chambers inside the maze to break up corridors.
+    /// </summary>
+    private void CarveRooms()
+    {
+        if (roomCount <= 0 || mazeWidth < 5 || mazeHeight < 5)
+        {
+            return;
+        }
+
+        for (int i = 0; i < roomCount; i++)
+        {
+            int roomW = Random.Range(2, 4);
+            int roomH = Random.Range(2, 4);
+            int startX = Random.Range(1, Mathf.Max(2, mazeWidth - roomW));
+            int startY = Random.Range(1, Mathf.Max(2, mazeHeight - roomH));
+
+            for (int x = startX; x < startX + roomW && x < mazeWidth; x++)
+            {
+                for (int y = startY; y < startY + roomH && y < mazeHeight; y++)
+                {
+                    if (x + 1 < startX + roomW && x + 1 < mazeWidth)
+                    {
+                        RemoveWallsBetween(new Vector2Int(x, y), new Vector2Int(x + 1, y));
+                    }
+
+                    if (y + 1 < startY + roomH && y + 1 < mazeHeight)
+                    {
+                        RemoveWallsBetween(new Vector2Int(x, y), new Vector2Int(x, y + 1));
+                    }
+                }
+            }
+        }
+    }
+
+    private int CountOpenings(int x, int y)
+    {
+        int count = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            if (!_grid[x, y].walls[i])
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     /// <summary>

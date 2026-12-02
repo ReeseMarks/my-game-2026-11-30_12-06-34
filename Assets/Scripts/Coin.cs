@@ -101,8 +101,8 @@ public class Coin : MonoBehaviour
         {
             _collected = true;
 
+            RunManager.Instance?.AddCoinToRun(coinValue);
             CurrencyManager.Instance?.AddCoin(coinValue);
-            RunManager.Instance?.AddCoinToRun();
 
             if (pickupSound != null)
             {

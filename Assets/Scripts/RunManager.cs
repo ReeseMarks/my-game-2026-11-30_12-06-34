@@ -177,9 +177,12 @@ public class RunManager : MonoBehaviour
     /// Increments the number of coins collected during the current run.
     /// Intended to be called by coin pickups when collected.
     /// </summary>
-    public void AddCoinToRun()
+    public void AddCoinToRun(int amount = 1)
     {
-        coinsCollected++;
+        if (amount > 0)
+        {
+            coinsCollected += amount;
+        }
     }
 
     #endregion
