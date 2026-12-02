@@ -94,8 +94,23 @@ public class RunManager : MonoBehaviour
         Instance = this;
     }
 
+    private void Start()
+    {
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnRunStarted += StartRun;
+            GameManager.Instance.OnRunEnded += EndRun;
+        }
+    }
+
     private void OnDestroy()
     {
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnRunStarted -= StartRun;
+            GameManager.Instance.OnRunEnded -= EndRun;
+        }
+
         if (Instance == this)
         {
             Instance = null;

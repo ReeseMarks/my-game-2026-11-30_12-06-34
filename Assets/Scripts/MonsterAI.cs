@@ -113,6 +113,19 @@ public class MonsterAI : MonoBehaviour
 
         _ambientSoundTimer = ambientSoundInterval;
         SetState(MonsterState.Idle);
+
+        if (MazeGenerator.Instance != null)
+        {
+            MazeGenerator.Instance.OnMazeGenerated += ResetMonster;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (MazeGenerator.Instance != null)
+        {
+            MazeGenerator.Instance.OnMazeGenerated -= ResetMonster;
+        }
     }
 
     private void Update()

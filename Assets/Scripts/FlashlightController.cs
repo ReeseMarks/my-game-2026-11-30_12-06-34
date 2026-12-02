@@ -1,6 +1,9 @@
 using System;
 using System.Collections;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// Controls the player's flashlight light component, battery consumption,
@@ -71,6 +74,19 @@ public class FlashlightController : MonoBehaviour
         _light = GetComponent<Light>();
         ApplyUpgrades();
         ResetBattery();
+
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnRunStarted += ResetBattery;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnRunStarted -= ResetBattery;
+        }
     }
 
     private void OnDisable()
@@ -85,7 +101,7 @@ public class FlashlightController : MonoBehaviour
             return;
         }
 
-        if (Input.GetKeyDown(toggleKey))
+        if (WasToggleKeyPressedThisFrame())
         {
             ToggleFlashlight();
         }
@@ -243,6 +259,25 @@ public class FlashlightController : MonoBehaviour
             StopCoroutine(_flickerCoroutine);
             _flickerCoroutine = null;
         }
+    }
+
+    private bool WasToggleKeyPressedThisFrame()
+    {
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+        if (Keyboard.current == null)
+        {
+            return false;
+        }
+
+        if (Enum.TryParse(toggleKey.ToString(), true, out Key key) && key != Key.None)
+        {
+            return Keyboard.current[key].wasPressedThisFrame;
+        }
+
+        return Keyboard.current.fKey.wasPressedThisFrame;
+#else
+        return Input.GetKeyDown(toggleKey);
+#endif
     }
 
     /// <summary>

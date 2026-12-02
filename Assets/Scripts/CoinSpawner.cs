@@ -23,6 +23,22 @@ public class CoinSpawner : MonoBehaviour
     private Transform _coinContainer;
     private readonly List<GameObject> _spawnedCoins = new List<GameObject>();
 
+    private void Start()
+    {
+        if (MazeGenerator.Instance != null)
+        {
+            MazeGenerator.Instance.OnMazeGenerated += SpawnCoins;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (MazeGenerator.Instance != null)
+        {
+            MazeGenerator.Instance.OnMazeGenerated -= SpawnCoins;
+        }
+    }
+
     /// <summary>
     /// Clears previously spawned coins and populates the maze with new coins based on
     /// <see cref="MazeGenerator.Instance"/> and its <see cref="MazeGenerator.ActualSeed"/>.

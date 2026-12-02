@@ -1,4 +1,7 @@
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// First-person player controller handling WASD movement, gravity,
@@ -51,8 +54,47 @@ public class PlayerController : MonoBehaviour
         }
 
         _footstepTimer = footstepInterval;
-        SetCursorLocked(true);
         ApplyUpgrades();
+
+        if (MazeGenerator.Instance != null)
+        {
+            MazeGenerator.Instance.OnMazeGenerated += HandleMazeGenerated;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (MazeGenerator.Instance != null)
+        {
+            MazeGenerator.Instance.OnMazeGenerated -= HandleMazeGenerated;
+        }
+    }
+
+    /// <summary>
+    /// Teleports the player to the generated maze's spawn cell and refreshes speed upgrades.
+    /// </summary>
+    private void HandleMazeGenerated()
+    {
+        ApplyUpgrades();
+
+        if (MazeGenerator.Instance == null)
+        {
+            return;
+        }
+
+        Vector3 spawnPos = MazeGenerator.Instance.GetSpawnPosition() + Vector3.up * 1f;
+        if (_characterController != null)
+        {
+            _characterController.enabled = false;
+            transform.position = spawnPos;
+            _characterController.enabled = true;
+        }
+        else
+        {
+            transform.position = spawnPos;
+        }
+
+        _verticalVelocity = 0f;
     }
 
     private void Update()
@@ -88,8 +130,9 @@ public class PlayerController : MonoBehaviour
     /// </summary>
     private void HandleMouseLook()
     {
-        float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity;
-        float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity;
+        Vector2 lookDelta = ReadMouseDelta();
+        float mouseX = lookDelta.x * mouseSensitivity;
+        float mouseY = lookDelta.y * mouseSensitivity;
 
         _xRotation -= mouseY;
         _xRotation = Mathf.Clamp(_xRotation, -89f, 89f);
@@ -108,8 +151,9 @@ public class PlayerController : MonoBehaviour
     /// </summary>
     private void HandleMovement()
     {
-        float horizontal = Input.GetAxis("Horizontal");
-        float vertical = Input.GetAxis("Vertical");
+        Vector2 moveInput = ReadMoveInput();
+        float horizontal = moveInput.x;
+        float vertical = moveInput.y;
 
         Vector3 moveDirection = transform.right * horizontal + transform.forward * vertical;
         if (moveDirection.sqrMagnitude > 1f)
@@ -184,6 +228,43 @@ public class PlayerController : MonoBehaviour
         {
             SetCursorLocked(shouldLock);
         }
+    }
+
+    private static Vector2 ReadMouseDelta()
+    {
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+        if (Mouse.current == null)
+        {
+            return Vector2.zero;
+        }
+
+        // Scale pixel delta to match legacy Input.GetAxis("Mouse X/Y") feel.
+        return Mouse.current.delta.ReadValue() * 0.1f;
+#else
+        return new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y"));
+#endif
+    }
+
+    private static Vector2 ReadMoveInput()
+    {
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+        if (Keyboard.current == null)
+        {
+            return Vector2.zero;
+        }
+
+        float horizontal = 0f;
+        if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) horizontal += 1f;
+        if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) horizontal -= 1f;
+
+        float vertical = 0f;
+        if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed) vertical += 1f;
+        if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) vertical -= 1f;
+
+        return new Vector2(horizontal, vertical);
+#else
+        return new Vector2(Input.GetAxis("Horizontal"), Input.GetAxis("Vertical"));
+#endif
     }
 
     /// <summary>

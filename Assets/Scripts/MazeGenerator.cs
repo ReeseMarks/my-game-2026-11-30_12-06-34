@@ -84,6 +84,11 @@ public class MazeGenerator : MonoBehaviour
         public bool visited;
     }
 
+    /// <summary>
+    /// Invoked after <see cref="GenerateMaze"/> finishes building the maze geometry.
+    /// </summary>
+    public event System.Action OnMazeGenerated;
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -95,8 +100,21 @@ public class MazeGenerator : MonoBehaviour
         Instance = this;
     }
 
+    private void Start()
+    {
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnRunStarted += GenerateMaze;
+        }
+    }
+
     private void OnDestroy()
     {
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnRunStarted -= GenerateMaze;
+        }
+
         if (Instance == this)
         {
             Instance = null;
@@ -131,6 +149,7 @@ public class MazeGenerator : MonoBehaviour
         }
 
         BuildMaze();
+        OnMazeGenerated?.Invoke();
     }
 
     /// <summary>
@@ -421,6 +440,12 @@ public class MazeGenerator : MonoBehaviour
 
         GameObject wall = Instantiate(wallPrefab, position, Quaternion.identity, _mazeContainer);
         wall.transform.localScale = scale;
+
+        if (wall.GetComponentInChildren<Collider>() == null)
+        {
+            wall.AddComponent<BoxCollider>();
+        }
+
         SetLayerRecursively(wall, layer);
     }
 

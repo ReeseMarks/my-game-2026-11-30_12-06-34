@@ -47,6 +47,19 @@ public class PlayerHealth : MonoBehaviour
     private void Start()
     {
         ResetHealth();
+
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnRunStarted += ResetHealth;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnRunStarted -= ResetHealth;
+        }
     }
 
     private void Update()
