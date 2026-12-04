@@ -15,6 +15,7 @@ public class HUDController : MonoBehaviour
 
     [Header("Battery")]
     [SerializeField] private Image batteryBarFill;
+    [SerializeField] private Gradient batteryColorGradient;
 
     [Header("Coins")]
     [SerializeField] private TextMeshProUGUI coinCountText;
@@ -32,23 +33,34 @@ public class HUDController : MonoBehaviour
     private Coroutine _damageFlashCoroutine;
     private bool _isSubscribedToCurrency;
 
+    private static Sprite _fallbackWhiteSprite;
+
     private void Awake()
     {
+        EnsureDefaultGradients();
+        EnsureFilledBarSetup(healthBarFill);
+        EnsureFilledBarSetup(batteryBarFill);
         ResetDamageFlash();
     }
 
     private void OnEnable()
     {
+        EnsureDefaultGradients();
+        EnsureFilledBarSetup(healthBarFill);
+        EnsureFilledBarSetup(batteryBarFill);
+
         _playerHealth = FindObjectOfType<PlayerHealth>();
         if (_playerHealth != null)
         {
             _playerHealth.OnHealthChanged += UpdateHealth;
+            UpdateHealth(_playerHealth.CurrentHealth, _playerHealth.MaxHealth);
         }
 
         _flashlightController = FindObjectOfType<FlashlightController>();
         if (_flashlightController != null)
         {
             _flashlightController.OnBatteryChanged += UpdateBattery;
+            UpdateBattery(_flashlightController.BatteryPercent, 1f);
         }
 
         if (CurrencyManager.Instance != null)
@@ -138,6 +150,11 @@ public class HUDController : MonoBehaviour
 
         float normalized = max > 0f ? Mathf.Clamp01(current / max) : 0f;
         batteryBarFill.fillAmount = normalized;
+
+        if (batteryColorGradient != null)
+        {
+            batteryBarFill.color = batteryColorGradient.Evaluate(normalized);
+        }
     }
 
     /// <summary>
@@ -195,6 +212,86 @@ public class HUDController : MonoBehaviour
 
         ResetDamageFlash();
         _damageFlashCoroutine = null;
+    }
+
+    private void EnsureDefaultGradients()
+    {
+        if (IsUnconfiguredWhiteGradient(healthColorGradient))
+        {
+            healthColorGradient = CreateGradient(
+                new Color(0.85f, 0.15f, 0.15f),
+                new Color(0.95f, 0.8f, 0.15f),
+                new Color(0.2f, 0.85f, 0.3f));
+        }
+
+        if (IsUnconfiguredWhiteGradient(batteryColorGradient))
+        {
+            batteryColorGradient = CreateGradient(
+                new Color(0.9f, 0.25f, 0.1f),
+                new Color(0.95f, 0.75f, 0.2f),
+                new Color(0.25f, 0.8f, 1f));
+        }
+    }
+
+    private static bool IsUnconfiguredWhiteGradient(Gradient gradient)
+    {
+        if (gradient == null || gradient.colorKeys == null || gradient.colorKeys.Length == 0)
+        {
+            return true;
+        }
+
+        foreach (GradientColorKey key in gradient.colorKeys)
+        {
+            if (key.color != Color.white)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static Gradient CreateGradient(Color low, Color mid, Color high)
+    {
+        Gradient g = new Gradient();
+        g.SetKeys(
+            new[]
+            {
+                new GradientColorKey(low, 0f),
+                new GradientColorKey(mid, 0.5f),
+                new GradientColorKey(high, 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(1f, 0f),
+                new GradientAlphaKey(1f, 1f)
+            });
+        return g;
+    }
+
+    private static void EnsureFilledBarSetup(Image barImage)
+    {
+        if (barImage == null)
+        {
+            return;
+        }
+
+        if (barImage.sprite == null)
+        {
+            if (_fallbackWhiteSprite == null)
+            {
+                Texture2D tex = Texture2D.whiteTexture;
+                _fallbackWhiteSprite = Sprite.Create(
+                    tex,
+                    new Rect(0f, 0f, tex.width, tex.height),
+                    new Vector2(0.5f, 0.5f));
+            }
+
+            barImage.sprite = _fallbackWhiteSprite;
+        }
+
+        barImage.type = Image.Type.Filled;
+        barImage.fillMethod = Image.FillMethod.Horizontal;
     }
 
     private void ResetDamageFlash()

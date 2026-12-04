@@ -31,6 +31,14 @@ public class PlayerController : MonoBehaviour
     [Tooltip("Pool of footstep audio clips played at random while walking.")]
     [SerializeField] private AudioClip[] footstepClips;
 
+    [Header("Ambient Glow")]
+    [Tooltip("Creates a subtle point light around the player so they can still barely see nearby walls when the flashlight dies.")]
+    [SerializeField] private bool enableAmbientGlow = true;
+
+    [SerializeField] private float glowRange = 2.5f;
+    [SerializeField] private float glowIntensity = 0.25f;
+    [SerializeField] private Color glowColor = new Color(0.6f, 0.7f, 0.85f);
+
     private CharacterController _characterController;
     private AudioSource _audioSource;
     private float _moveSpeed;
@@ -55,11 +63,31 @@ public class PlayerController : MonoBehaviour
 
         _footstepTimer = footstepInterval;
         ApplyUpgrades();
+        SetupAmbientGlow();
 
         if (MazeGenerator.Instance != null)
         {
             MazeGenerator.Instance.OnMazeGenerated += HandleMazeGenerated;
         }
+    }
+
+    private void SetupAmbientGlow()
+    {
+        if (!enableAmbientGlow)
+        {
+            return;
+        }
+
+        GameObject glowObj = new GameObject("PlayerAmbientGlow");
+        glowObj.transform.SetParent(transform, false);
+        glowObj.transform.localPosition = new Vector3(0f, 0.4f, 0f);
+
+        Light glowLight = glowObj.AddComponent<Light>();
+        glowLight.type = LightType.Point;
+        glowLight.range = glowRange;
+        glowLight.intensity = glowIntensity;
+        glowLight.color = glowColor;
+        glowLight.shadows = LightShadows.None;
     }
 
     private void OnDestroy()

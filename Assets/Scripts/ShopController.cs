@@ -1,20 +1,46 @@
+using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Controls the upgrade shop UI panel, dynamically populating upgrade entries from
-/// <see cref="UpgradeManager"/>, updating player coin balances, and starting new runs.
+/// Controls the upgrade shop UI panel, supporting both individual upgrade buttons
+/// placed in the scene and optional dynamic entry spawning, updating player coin
+/// balances, and starting new runs.
 /// </summary>
 public class ShopController : MonoBehaviour
 {
-    [Header("UI References")]
+    [Serializable]
+    public class UpgradeButtonSlot
+    {
+        [Tooltip("Upgrade ID matching UpgradeManager (e.g. max_health, health_drain, flashlight_battery, flashlight_range, move_speed, coin_magnet).")]
+        public string upgradeId;
+
+        [Tooltip("Individual UI Button in the shop for this upgrade.")]
+        public Button button;
+
+        [Tooltip("Optional TMP text on the button. If left empty, the first TextMeshProUGUI child of the button is used.")]
+        public TextMeshProUGUI labelText;
+    }
+
+    [Header("Individual Upgrade Buttons")]
+    [Tooltip("Assign individual upgrade buttons placed in a row/line on the ShopPanel.")]
+    [SerializeField] private List<UpgradeButtonSlot> upgradeButtons = new List<UpgradeButtonSlot>();
+
+    [Header("Optional Dynamic List (Leave Empty for Individual Buttons)")]
     [SerializeField] private Transform upgradeListContent;
     [SerializeField] private GameObject upgradeEntryPrefab;
+
+    [Header("UI References")]
     [SerializeField] private TextMeshProUGUI playerCoinsText;
     [SerializeField] private Button startRunButton;
+    [SerializeField] private Button refundAllButton;
 
     private bool _isSubscribedToCurrency;
+    private bool _buttonsInitialized;
+    private bool _autoRowBuilt;
+    private TextMeshProUGUI _autoRefundLabel;
 
     private void Awake()
     {
@@ -22,6 +48,13 @@ public class ShopController : MonoBehaviour
         {
             startRunButton.onClick.AddListener(OnStartRunClicked);
         }
+
+        if (refundAllButton != null)
+        {
+            refundAllButton.onClick.AddListener(OnRefundAllClicked);
+        }
+
+        InitializeIndividualButtons();
     }
 
     private void OnEnable()
@@ -53,6 +86,11 @@ public class ShopController : MonoBehaviour
         {
             startRunButton.onClick.RemoveListener(OnStartRunClicked);
         }
+
+        if (refundAllButton != null)
+        {
+            refundAllButton.onClick.RemoveListener(OnRefundAllClicked);
+        }
     }
 
     /// <summary>
@@ -62,6 +100,19 @@ public class ShopController : MonoBehaviour
     {
         int totalCoins = CurrencyManager.Instance != null ? CurrencyManager.Instance.TotalCoins : 0;
         UpdatePlayerCoinsText(totalCoins);
+
+        if (!HasAssignedButtons() && upgradeEntryPrefab == null)
+        {
+            BuildAutoUpgradeRow();
+        }
+
+        if (refundAllButton == null)
+        {
+            BuildAutoRefundButton();
+        }
+
+        RefreshIndividualButtons();
+        RefreshRefundButton();
 
         if (upgradeListContent == null)
         {
@@ -205,6 +256,253 @@ public class ShopController : MonoBehaviour
         }
 
         return null;
+    }
+
+    private void InitializeIndividualButtons()
+    {
+        if (_buttonsInitialized || upgradeButtons == null)
+        {
+            return;
+        }
+
+        _buttonsInitialized = true;
+
+        foreach (UpgradeButtonSlot slot in upgradeButtons)
+        {
+            if (slot == null || slot.button == null || string.IsNullOrEmpty(slot.upgradeId))
+            {
+                continue;
+            }
+
+            string id = slot.upgradeId;
+            slot.button.onClick.AddListener(() =>
+            {
+                if (UpgradeManager.Instance != null && UpgradeManager.Instance.PurchaseUpgrade(id))
+                {
+                    AudioManager.Instance?.PlayUpgradePurchase();
+                }
+
+                RefreshShop();
+            });
+        }
+    }
+
+    private void RefreshIndividualButtons()
+    {
+        if (upgradeButtons == null || UpgradeManager.Instance == null)
+        {
+            return;
+        }
+
+        var allUpgrades = UpgradeManager.Instance.GetAllUpgrades();
+
+        foreach (UpgradeButtonSlot slot in upgradeButtons)
+        {
+            if (slot == null || slot.button == null || string.IsNullOrEmpty(slot.upgradeId))
+            {
+                continue;
+            }
+
+            UpgradeManager.UpgradeDefinition def = allUpgrades?.Find(u => u != null && u.id == slot.upgradeId);
+            string displayName = def != null ? def.displayName : slot.upgradeId;
+            int currentLevel = UpgradeManager.Instance.GetUpgradeLevel(slot.upgradeId);
+            int maxLevel = def != null ? def.maxLevel : 0;
+            bool isMax = UpgradeManager.Instance.IsMaxLevel(slot.upgradeId);
+            int cost = UpgradeManager.Instance.GetUpgradeCost(slot.upgradeId);
+
+            slot.button.interactable = !isMax && UpgradeManager.Instance.CanAffordUpgrade(slot.upgradeId);
+
+            TextMeshProUGUI label = slot.labelText != null
+                ? slot.labelText
+                : slot.button.GetComponentInChildren<TextMeshProUGUI>();
+
+            if (label != null)
+            {
+                string costLabel = isMax ? "MAX" : $"{cost} coins";
+                label.text = maxLevel > 0
+                    ? $"{displayName}\nLv {currentLevel}/{maxLevel} - {costLabel}"
+                    : $"{displayName}\n{costLabel}";
+            }
+        }
+    }
+
+    private bool HasAssignedButtons()
+    {
+        if (upgradeButtons == null)
+        {
+            return false;
+        }
+
+        foreach (UpgradeButtonSlot slot in upgradeButtons)
+        {
+            if (slot != null && slot.button != null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void BuildAutoUpgradeRow()
+    {
+        if (_autoRowBuilt || UpgradeManager.Instance == null)
+        {
+            return;
+        }
+
+        var allUpgrades = UpgradeManager.Instance.GetAllUpgrades();
+        if (allUpgrades == null || allUpgrades.Count == 0)
+        {
+            return;
+        }
+
+        _autoRowBuilt = true;
+
+        GameObject rowObj = new GameObject("AutoUpgradesRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+        RectTransform rowRect = rowObj.GetComponent<RectTransform>();
+        rowRect.SetParent(transform, false);
+        rowRect.anchorMin = new Vector2(0.05f, 0.38f);
+        rowRect.anchorMax = new Vector2(0.95f, 0.62f);
+        rowRect.offsetMin = Vector2.zero;
+        rowRect.offsetMax = Vector2.zero;
+
+        HorizontalLayoutGroup layout = rowObj.GetComponent<HorizontalLayoutGroup>();
+        layout.spacing = 14f;
+        layout.childAlignment = TextAnchor.MiddleCenter;
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = true;
+        layout.childForceExpandHeight = true;
+
+        if (upgradeButtons == null)
+        {
+            upgradeButtons = new List<UpgradeButtonSlot>();
+        }
+        else
+        {
+            upgradeButtons.Clear();
+        }
+
+        foreach (UpgradeManager.UpgradeDefinition upgrade in allUpgrades)
+        {
+            if (upgrade == null || string.IsNullOrEmpty(upgrade.id))
+            {
+                continue;
+            }
+
+            GameObject btnObj = new GameObject($"UpgradeBtn_{upgrade.id}", typeof(RectTransform), typeof(Image), typeof(Button));
+            btnObj.transform.SetParent(rowRect, false);
+
+            Image bg = btnObj.GetComponent<Image>();
+            bg.color = new Color(0.16f, 0.18f, 0.22f, 0.95f);
+
+            Button btn = btnObj.GetComponent<Button>();
+            ColorBlock colors = btn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(0.85f, 0.9f, 1f, 1f);
+            colors.pressedColor = new Color(0.7f, 0.75f, 0.85f, 1f);
+            colors.disabledColor = new Color(0.45f, 0.45f, 0.45f, 0.6f);
+            btn.colors = colors;
+
+            GameObject textObj = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            RectTransform textRect = textObj.GetComponent<RectTransform>();
+            textRect.SetParent(btnObj.transform, false);
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(10f, 10f);
+            textRect.offsetMax = new Vector2(-10f, -10f);
+
+            TextMeshProUGUI tmp = textObj.GetComponent<TextMeshProUGUI>();
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = Color.white;
+            tmp.textWrappingMode = TextWrappingModes.Normal;
+            tmp.enableAutoSizing = true;
+            tmp.fontSizeMin = 12f;
+            tmp.fontSizeMax = 22f;
+
+            upgradeButtons.Add(new UpgradeButtonSlot
+            {
+                upgradeId = upgrade.id,
+                button = btn,
+                labelText = tmp
+            });
+        }
+
+        _buttonsInitialized = false;
+        InitializeIndividualButtons();
+    }
+
+    private void BuildAutoRefundButton()
+    {
+        GameObject btnObj = new GameObject("AutoRefundAllButton", typeof(RectTransform), typeof(Image), typeof(Button));
+        RectTransform rect = btnObj.GetComponent<RectTransform>();
+        rect.SetParent(transform, false);
+        rect.anchorMin = new Vector2(0.38f, 0.25f);
+        rect.anchorMax = new Vector2(0.62f, 0.33f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        Image bg = btnObj.GetComponent<Image>();
+        bg.color = new Color(0.45f, 0.16f, 0.16f, 0.95f);
+
+        Button btn = btnObj.GetComponent<Button>();
+        ColorBlock colors = btn.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(1f, 0.85f, 0.85f, 1f);
+        colors.pressedColor = new Color(0.85f, 0.7f, 0.7f, 1f);
+        colors.disabledColor = new Color(0.45f, 0.45f, 0.45f, 0.6f);
+        btn.colors = colors;
+        btn.onClick.AddListener(OnRefundAllClicked);
+
+        GameObject textObj = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+        RectTransform textRect = textObj.GetComponent<RectTransform>();
+        textRect.SetParent(btnObj.transform, false);
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.offsetMin = new Vector2(8f, 4f);
+        textRect.offsetMax = new Vector2(-8f, -4f);
+
+        TextMeshProUGUI tmp = textObj.GetComponent<TextMeshProUGUI>();
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.color = Color.white;
+        tmp.textWrappingMode = TextWrappingModes.Normal;
+        tmp.enableAutoSizing = true;
+        tmp.fontSizeMin = 12f;
+        tmp.fontSizeMax = 20f;
+
+        refundAllButton = btn;
+        _autoRefundLabel = tmp;
+    }
+
+    private void RefreshRefundButton()
+    {
+        if (refundAllButton == null)
+        {
+            return;
+        }
+
+        int spent = UpgradeManager.Instance != null ? UpgradeManager.Instance.GetTotalSpentCoins() : 0;
+        refundAllButton.interactable = spent > 0;
+
+        TextMeshProUGUI label = _autoRefundLabel != null
+            ? _autoRefundLabel
+            : refundAllButton.GetComponentInChildren<TextMeshProUGUI>();
+
+        if (label != null)
+        {
+            label.text = spent > 0 ? $"Refund All (+{spent} coins)" : "Refund All";
+        }
+    }
+
+    private void OnRefundAllClicked()
+    {
+        if (UpgradeManager.Instance != null && UpgradeManager.Instance.RefundAllUpgrades() > 0)
+        {
+            AudioManager.Instance?.PlayButtonClick();
+        }
+
+        RefreshShop();
     }
 
     private static void OnStartRunClicked()

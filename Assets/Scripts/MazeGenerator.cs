@@ -60,6 +60,15 @@ public class MazeGenerator : MonoBehaviour
     [Tooltip("Number of small open chambers (2x2 or 3x3) carved inside the maze for variety.")]
     [SerializeField] private int roomCount = 4;
 
+    [Header("Atmosphere")]
+    [Tooltip("Disables directional lights, skybox, and ambient light so only the player's flashlight illuminates the maze.")]
+    [SerializeField] private bool forcePitchBlackAtmosphere = true;
+
+    [Tooltip("Adds pitch-black exponential fog so distant corridors fade into darkness.")]
+    [SerializeField] private bool enableDarkFog = true;
+
+    [SerializeField, Range(0f, 0.3f)] private float fogDensity = 0.08f;
+
     private int _actualSeed;
     private MazeCell[,] _grid;
     private Transform _mazeContainer;
@@ -111,9 +120,50 @@ public class MazeGenerator : MonoBehaviour
 
     private void Start()
     {
+        if (forcePitchBlackAtmosphere)
+        {
+            ApplyPitchBlackAtmosphere();
+        }
+
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnRunStarted += GenerateMaze;
+        }
+    }
+
+    /// <summary>
+    /// Removes ambient, skybox, reflection, and directional lighting so the world is pitch black
+    /// outside the player's flashlight beam.
+    /// </summary>
+    public void ApplyPitchBlackAtmosphere()
+    {
+        RenderSettings.skybox = null;
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+        RenderSettings.ambientLight = Color.black;
+        RenderSettings.ambientIntensity = 0f;
+        RenderSettings.reflectionIntensity = 0f;
+
+        if (enableDarkFog)
+        {
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = Color.black;
+            RenderSettings.fogDensity = fogDensity;
+        }
+
+        Light[] sceneLights = FindObjectsOfType<Light>();
+        foreach (Light sceneLight in sceneLights)
+        {
+            if (sceneLight != null && sceneLight.type == LightType.Directional)
+            {
+                sceneLight.enabled = false;
+            }
+        }
+
+        if (Camera.main != null)
+        {
+            Camera.main.clearFlags = CameraClearFlags.SolidColor;
+            Camera.main.backgroundColor = Color.black;
         }
     }
 

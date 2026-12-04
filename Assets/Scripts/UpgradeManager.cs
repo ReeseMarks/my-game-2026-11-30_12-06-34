@@ -84,6 +84,11 @@ public class UpgradeManager : MonoBehaviour
     /// </summary>
     public event Action<string> OnUpgradePurchased;
 
+    /// <summary>
+    /// Invoked after all upgrades are refunded, passing the total coins refunded.
+    /// </summary>
+    public event Action<int> OnUpgradesRefunded;
+
     #endregion
 
     #region Unity Lifecycle
@@ -250,6 +255,71 @@ public class UpgradeManager : MonoBehaviour
         }
 
         return GetUpgradeLevel(id) >= definition.maxLevel;
+    }
+
+    /// <summary>
+    /// Calculates the total number of coins spent across all currently purchased upgrade levels.
+    /// </summary>
+    public int GetTotalSpentCoins()
+    {
+        if (upgrades == null)
+        {
+            return 0;
+        }
+
+        int total = 0;
+        foreach (UpgradeDefinition definition in upgrades)
+        {
+            if (definition == null || string.IsNullOrEmpty(definition.id) || definition.costPerLevel == null)
+            {
+                continue;
+            }
+
+            int level = GetUpgradeLevel(definition.id);
+            int maxIndex = Mathf.Min(level, definition.costPerLevel.Length);
+            for (int i = 0; i < maxIndex; i++)
+            {
+                total += Mathf.Max(0, definition.costPerLevel[i]);
+            }
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Resets all purchased upgrades back to level 0 and refunds 100% of spent coins
+    /// to <see cref="CurrencyManager"/>.
+    /// </summary>
+    /// <returns>The total number of coins refunded.</returns>
+    public int RefundAllUpgrades()
+    {
+        if (upgrades == null)
+        {
+            return 0;
+        }
+
+        int refundAmount = GetTotalSpentCoins();
+
+        foreach (UpgradeDefinition definition in upgrades)
+        {
+            if (definition == null || string.IsNullOrEmpty(definition.id))
+            {
+                continue;
+            }
+
+            purchasedLevels[definition.id] = 0;
+            SaveUpgrade(definition.id);
+        }
+
+        PlayerPrefs.Save();
+
+        if (refundAmount > 0 && CurrencyManager.Instance != null)
+        {
+            CurrencyManager.Instance.AddCoin(refundAmount);
+        }
+
+        OnUpgradesRefunded?.Invoke(refundAmount);
+        return refundAmount;
     }
 
     #endregion
