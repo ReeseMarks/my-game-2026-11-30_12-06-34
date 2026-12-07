@@ -24,6 +24,9 @@ public class Coin : MonoBehaviour
     [Tooltip("Currency value awarded when this coin is collected.")]
     [SerializeField] private int coinValue = 1;
 
+    [Tooltip("Amount of flashlight battery restored when this coin is collected.")]
+    [SerializeField] private float batteryRestoreAmount = 10f;
+
     [Header("Magnet")]
     [Tooltip("Base distance in world units at which the coin begins moving toward the player.")]
     [SerializeField] private float baseMagnetRange = 1.5f;
@@ -103,6 +106,16 @@ public class Coin : MonoBehaviour
 
             RunManager.Instance?.AddCoinToRun(coinValue);
             CurrencyManager.Instance?.AddCoin(coinValue);
+
+            if (batteryRestoreAmount > 0f)
+            {
+                FlashlightController flashlight = other.GetComponentInChildren<FlashlightController>();
+                if (flashlight == null)
+                {
+                    flashlight = FindObjectOfType<FlashlightController>();
+                }
+                flashlight?.RestoreBattery(batteryRestoreAmount);
+            }
 
             if (pickupSound != null)
             {

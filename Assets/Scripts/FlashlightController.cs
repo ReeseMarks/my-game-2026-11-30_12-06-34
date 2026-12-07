@@ -21,13 +21,13 @@ public class FlashlightController : MonoBehaviour
 
     [Header("Light Settings")]
     [Tooltip("Base light range before applying flashlight_range upgrades.")]
-    [SerializeField] private float baseRange = 15f;
+    [SerializeField] private float baseRange = 22f;
 
     [Tooltip("Standard light intensity when battery is above the flicker threshold.")]
-    [SerializeField] private float baseIntensity = 1.5f;
+    [SerializeField] private float baseIntensity = 5f;
 
     [Tooltip("Reduced light intensity used when battery drops below the flicker threshold.")]
-    [SerializeField] private float dimIntensity = 0.3f;
+    [SerializeField] private float dimIntensity = 1.2f;
 
     [Header("Controls")]
     [Tooltip("Key used to toggle the flashlight on and off.")]
@@ -150,6 +150,36 @@ public class FlashlightController : MonoBehaviour
         {
             _light.intensity = baseIntensity;
             _light.enabled = true;
+        }
+
+        OnBatteryChanged?.Invoke(_currentBattery, _maxBattery);
+    }
+
+    /// <summary>
+    /// Restores the specified amount of battery charge, clamped to <see cref="_maxBattery"/>.
+    /// </summary>
+    /// <param name="amount">Battery units to restore.</param>
+    public void RestoreBattery(float amount)
+    {
+        if (amount <= 0f)
+        {
+            return;
+        }
+
+        _currentBattery = Mathf.Clamp(_currentBattery + amount, 0f, _maxBattery);
+
+        if (_isOn && _light != null)
+        {
+            if (IsBatteryLow())
+            {
+                _light.intensity = dimIntensity;
+            }
+            else
+            {
+                StopFlicker();
+                _light.intensity = baseIntensity;
+                _light.enabled = true;
+            }
         }
 
         OnBatteryChanged?.Invoke(_currentBattery, _maxBattery);

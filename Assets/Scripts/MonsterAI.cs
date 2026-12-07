@@ -260,11 +260,7 @@ public class MonsterAI : MonoBehaviour
         if (MazeGenerator.Instance != null)
         {
             Vector3 spawnPosition = MazeGenerator.Instance.GetRandomOpenPosition();
-            if (_agent != null && _agent.enabled)
-            {
-                _agent.Warp(spawnPosition);
-            }
-            else
+            if (_agent == null || !_agent.enabled || !_agent.Warp(spawnPosition))
             {
                 transform.position = spawnPosition;
             }

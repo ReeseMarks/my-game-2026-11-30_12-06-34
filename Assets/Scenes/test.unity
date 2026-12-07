@@ -1297,9 +1297,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FlashlightController
   baseBatteryMax: 100
   baseDrainRate: 2
-  baseRange: 15
-  baseIntensity: 1.5
-  dimIntensity: 0.3
+  baseRange: 20
+  baseIntensity: 5
+  dimIntensity: 1.2
   toggleKey: 102
   flickerThreshold: 20
   flickerMinInterval: 0.05
@@ -4044,6 +4044,7 @@ GameObject:
   - component: {fileID: 1857482837}
   - component: {fileID: 1857482836}
   - component: {fileID: 1857482835}
+  - component: {fileID: 1857482839}
   m_Layer: 0
   m_Name: MazeSystem
   m_TagString: Untagged
@@ -4117,7 +4118,7 @@ MonoBehaviour:
   wallPrefab: {fileID: 5802388473449235975, guid: 21a406fd7ca1f8849bd3b72317cc4f36, type: 3}
   floorPrefab: {fileID: 3736261327875288514, guid: b10350cd6df37a54ca6545aa1610bab2, type: 3}
   ceilingPrefab: {fileID: 4299789181363535510, guid: 1590c3ec2aaa3ed4b923936e2058e743, type: 3}
-  generateCeiling: 1
+  generateCeiling: 0
   wallHeight: 3.5
   wallThickness: 0.2
   seed: -1
@@ -4143,6 +4144,23 @@ Transform:
   - {fileID: 460221168}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1857482839
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1857482834}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 40167098d27cb914fa9eff657b80f4a6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MonsterSpawner
+  monsterPrefab: {fileID: 8193962858517994947, guid: b7490a3a58e930845a6d636970c21ab9, type: 3}
+  monsterCount: 1
+  minDistanceFromSpawn: 16
+  spawnHeightOffset: 0
+  coinsPerExtraMonster: 10
 --- !u!1 &1876849331
 GameObject:
   m_ObjectHideFlags: 0
