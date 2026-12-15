@@ -8,11 +8,11 @@ A first-person survival rogue-lite. You're dropped into a dark, randomly generat
 
 ## Download & Launch
 
-1. Download the build ZIP from the release: **[FILL IN release link]**
+1. Download the build ZIP from the release: [Endless Maze – latest release](https://github.com/ReeseMarks/my-game-2026-11-30_12-06-34/releases/latest)
 2. Extract the **whole** ZIP to a folder (don't run it from inside the ZIP).
 3. Run `Endless Maze.exe` _(Windows 64-bit)_.
 
-To open the source: Unity **6000.6.0f1**, open this folder as a project, load `Assets/Scenes/SampleScene.unity`.
+To open the source: Unity **6000.6.0f1**, open this folder as a project, load `Assets/Scenes/test.unity`.
 
 ## Controls
 
@@ -36,11 +36,11 @@ Survive as long as possible and collect coins.
 
 There is no final level: it's an endless score attack. A run ends when your health hits 0. The death screen shows your time survived, coins collected, distance traveled and total coins.
 
-To replay, open the **Shop** from the death screen, buy upgrades (Max Health, Health Drain, Flashlight Battery, Flashlight Range, Move Speed, Coin Magnet), then start a new run. Each run generates a new maze. Coins and upgrades are saved between sessions.
+To replay, open the **Shop** from the death screen, buy upgrades (Max Health, Vitality, Battery Pack, Flashlight Range, Running Shoes, Coin Magnet), then start a new run. Each run generates a new maze. Coins and upgrades are saved between sessions.
 
 ## Known Issues
 
-- The maze is a fixed 30×30 size, not infinite.
+- The maze is a fixed 50×50 size, not infinite.
 - There is no leaderboard or saved best run.
 - Monsters can occasionally get stuck on corners.
 - Upgrade costs aren't fully balanced.
